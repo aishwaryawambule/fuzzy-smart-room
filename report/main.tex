@@ -1,0 +1,534 @@
+% ===========================================================================
+%  ST7085CEM Advanced Machine Learning -- Task 2
+%  Fuzzy Logic Optimised Controller (FLC) for an Intelligent Assistive
+%  Care Environment.  Two-column IEEE conference format.
+%  Implementation: GNU Octave 11 + fuzzy-logic-toolkit (classic Fuzzy Logic
+%  Toolbox API).  All numbers in this report are produced by the scripts in
+%  ../matlab and stored in ../data.  Body prose ~2000 words.
+% ===========================================================================
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{caption}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{./figures/}{../figures/}}
+
+% screenshot of a source file (uniform full-width code image)
+\newcommand{\codeshot}[1]{\par\medskip\noindent%
+  \includegraphics[width=\linewidth,keepaspectratio]{codeshots/#1}\par}
+
+% ---- code-listing style for the MATLAB/Octave appendix --------------------
+\definecolor{cmt}{rgb}{0.30,0.50,0.30}
+\definecolor{kw}{rgb}{0.10,0.10,0.70}
+\definecolor{str}{rgb}{0.60,0.10,0.10}
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  commentstyle=\color{cmt}\itshape,
+  keywordstyle=\color{kw}\bfseries,
+  stringstyle=\color{str},
+  numbers=left, numberstyle=\tiny\color{gray}, numbersep=4pt,
+  breaklines=true, frame=single, framerule=0.3pt, columns=fullflexible,
+  showstringspaces=false, captionpos=b, language=Octave, tabsize=2,
+}
+
+\begin{document}
+
+\title{A Mamdani Fuzzy Logic Controller for an Assistive Smart Room:\\
+Genetic-Algorithm Membership Tuning and a Comparison of\\
+Evolutionary and Swarm Optimisers on CEC'2005 Benchmarks}
+
+\author{\IEEEauthorblockN{Student Name}
+\IEEEauthorblockA{Softwarica College of IT and E-Commerce\\
+(in academic collaboration with Coventry University)\\
+ST7085CEM Advanced Machine Learning --- Coursework Task 2}}
+
+\maketitle
+
+% ===========================================================================
+\begin{abstract}
+Assistive-living flats must regulate several environmental quantities
+from noisy, overlapping evidence, where the control intent is easier to
+state in words than as crisp thresholds. This paper designs, optimises
+and benchmarks a fuzzy controller for that setting. Part~1 builds a
+Mamdani fuzzy logic controller (FLC) with four sensor inputs
+(temperature, humidity, illuminance, occupant activity) and three
+actuator outputs (heater, fan, dimmer), governed by twenty-one rules,
+shouldered triangular membership functions, min--max inference and
+centroid defuzzification; an independent hand-coded engine reproduces the
+toolbox outputs to within $0.21$ percentage points. Part~2 tunes the
+twenty-one membership-function centres with a real-coded genetic
+algorithm (GA), cutting the range-normalised error from
+$3.14\times10^{-3}$ to $1.26\times10^{-4}$ ($96\%$) without altering the
+rule base. Part~3 compares the GA against particle swarm optimisation
+(PSO) on two CEC'2005 functions ($D=2$ and $D=10$, fifteen runs each):
+PSO wins every cell through stronger late-stage refinement while the GA
+descends faster early, illustrating the exploration--exploitation
+trade-off. All code is MATLAB-compatible, runs in GNU Octave, and
+reproduces from one driver script.
+\end{abstract}
+
+\begin{IEEEkeywords}
+fuzzy logic controller, Mamdani inference, ambient assisted living,
+genetic algorithm, membership-function tuning, particle swarm
+optimisation, CEC'2005 benchmark.
+\end{IEEEkeywords}
+
+% ===========================================================================
+\section{Introduction}
+Assistive smart-home technology helps people with reduced mobility live
+independently by automating the small adjustments an able-bodied occupant
+makes without thinking: heating a cold room, cooling a warm one, raising
+the lights when someone is awake. These decisions are graded, not binary
+--- ``cold'', ``comfortable'' and ``hot'' have no sharp boundaries --- so
+crisp thresholds produce brittle controllers that chatter at arbitrary
+set-points. Fuzzy logic was introduced to reason with such graded
+categories~\cite{zadeh1965fuzzy}, and the Mamdani inference
+system~\cite{mamdani1975experiment} turns intuitive linguistic rules into
+a smooth control surface; it is widely used in ambient-assisted-living
+research because its rules are expert-readable and its outputs degrade
+gracefully~\cite{doctor2005fuzzy}.
+
+A hand-built controller is only as good as its chosen membership
+functions, and tuning them by hand is tedious. Evolutionary
+computation offers a remedy: genetic algorithms~\cite{holland1992ga} can
+search the membership-function space against reference behaviour, giving
+a \emph{genetic fuzzy system}~\cite{cordon2004ten}. The same
+population-based optimisers --- GA, particle swarm
+optimisation~\cite{kennedy1995pso} and others --- are also benchmarked
+on numerical suites such as CEC'2005~\cite{suganthan2005cec}. Part~1
+designs the FLC, Part~2 tunes it with a GA, and Part~3 compares GA
+against PSO.
+
+% ===========================================================================
+\section{Problem and Data}\label{sec:problem}
+The target is a single room occupied by a resident with limited mobility,
+fitted with the four sensors and three actuators of
+Table~\ref{tab:vars}. The activity index is a scalar in $[0,10]$
+abstracting a motion/wakefulness estimate (near $0$ asleep or absent,
+near $10$ active). The objectives are to (i)~hold thermal comfort by
+heating cold rooms and cooling warm or humid ones, (ii)~raise artificial
+light when the room is dark \emph{and} the occupant is awake, and
+(iii)~never drive an actuator hard when the room is empty or the occupant
+asleep.
+
+\begin{table}[t]
+\caption{FLC variables, universes and linguistic terms.}
+\label{tab:vars}
+\centering\small
+\begin{tabular}{llll}
+\toprule
+ & Variable & Universe & Terms\\ \midrule
+\multirow{4}{*}{\rotatebox{90}{inputs}}
+ & temperature [$^{\circ}$C] & $0$--$40$   & low, med, high\\
+ & humidity [\%]             & $0$--$100$  & low, med, high\\
+ & light [lx]                & $0$--$1000$ & low, med, high\\
+ & activity [0--10]          & $0$--$10$   & low, med, high\\ \midrule
+\multirow{3}{*}{\rotatebox{90}{out}}
+ & heater [\%]               & $0$--$100$  & low, med, high\\
+ & fan [\%]                  & $0$--$100$  & low, med, high\\
+ & dimmer [\%]               & $0$--$100$  & low, med, high\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two datasets are used. Eight hand-chosen operational scenarios
+(Table~\ref{tab:scen}) span the design envelope and inspect Part~1
+behaviour. A thirty-point \emph{expert-comfort} dataset tunes the
+controller in Part~2: a reference controller (the baseline FLC with its
+centres shifted to a documented ``ideal comfort'' profile) is sampled at
+thirty seeded inputs. Because the reference differs only in
+membership-function centres --- the parameters the GA tunes --- the gap is
+real but closable, making Part~2 a clean controlled experiment.
+
+% ===========================================================================
+\section{Part 1 --- FLC Design and Behaviour}\label{sec:flc}
+
+\subsection{Fuzzification and membership functions}
+Each variable carries three triangular membership functions (MFs),
+\emph{low}/\emph{med}/\emph{high} (Fig.~\ref{fig:mf}). Triangular MFs
+were chosen because they are cheap to evaluate (the Part~2 GA rebuilds the
+controller hundreds of times), each is described by exactly the
+break-points the GA manipulates, and three terms is the smallest set
+expressing the cold/comfortable/hot distinctions the rules need. The MFs
+overlap and share break-points, and the two edge sets are turned into
+shoulders by extending their outer feet beyond the universe, so every
+input --- including the boundaries --- has strictly positive total
+membership (minimum measured $0.87$) and at least one rule always fires.
+\texttt{part1\_flc\_demo.m} confirms this with a $9^{4}=6561$-point grid
+sweep that produced zero undefined outputs.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_mf_default.png}
+\caption{Default membership functions for all seven variables; edge sets
+act as shoulders so the universes are fully covered.}
+\label{fig:mf}
+\end{figure}
+
+\subsection{Inference, rule base and defuzzification}
+The controller structure --- four inputs feeding one Mamdani engine that
+drives three outputs --- is shown in Fig.~\ref{fig:diagram}. A
+\textbf{Mamdani} model was chosen over Sugeno because the consequents are
+human-readable actions (``run the heater at a medium level''):
+interpretability is the dominant requirement for an assistive system a
+carer may need to inspect, and it outweighs Sugeno's small efficiency
+edge. The minimum t-norm implements rule conjunction and implication, the
+maximum t-conorm aggregates the activated consequents, and
+defuzzification uses the centroid, giving a smooth output.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.86\columnwidth]{fig_fis_diagram.png}
+\caption{Controller structure: four sensor inputs feed a 21-rule Mamdani
+engine driving three actuator outputs.}
+\label{fig:diagram}
+\end{figure}
+
+The twenty-one rules are grouped so each group fully tiles its antecedent
+space: \textbf{heater} (7, temperature-driven, activity-gated --- cold
+rooms heated, never when warm); \textbf{fan} (7, jointly driven by
+temperature and humidity over their full $3\times3$ grid --- hot and humid
+gives maximum speed); and \textbf{dimmer} (7, light and activity --- a
+dark room with an awake occupant gets full light, a sleeping one none,
+bright daylight closes the dimmer).
+
+\subsection{Verification of the inference engine}
+To demonstrate the inference explicitly rather than trust the toolbox as
+a black box, we re-implemented the Mamdani pipeline by hand
+(\texttt{aggregate\_output.m}): firing strength is the minimum of the
+active antecedent memberships, the consequent is clipped at that strength,
+clipped sets are combined with a maximum, and the result is defuzzified by
+centroid. On scenario
+$(T,\mathrm{RH},\mathrm{lux},\mathrm{act})=(14,40,200,7)$ --- the
+``winter morning, awake'' row of Table~\ref{tab:scen} --- the hand-coded
+engine returns $(53.2,14.8,58.9)\%$ while \texttt{evalfis} returns
+$(53.3,14.6,59.0)\%$, agreeing to within about $0.21$ percentage points.
+Fig.~\ref{fig:ruleact} shows the aggregated output sets and crisp values.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_rule_activation.png}
+\caption{Aggregated (clipped-and-combined) output fuzzy sets (shaded),
+underlying MFs (faint) and centroid outputs (dashed), ``winter morning,
+awake'' scenario.}
+\label{fig:ruleact}
+\end{figure}
+
+\subsection{Control surfaces and behaviour}
+Figs.~\ref{fig:srfheat}--\ref{fig:srfdim} show the three control surfaces.
+The heater falls toward its floor above $\sim\!22^{\circ}$C and rises
+below it; the fan rises jointly with temperature and humidity, reaching
+$\sim\!77\%$ when hot and humid; the dimmer decreases with ambient light
+and increases with activity, with a flat shelf when the occupant is
+inactive. Table~\ref{tab:scen} lists outputs over the eight scenarios:
+every row matches comfort intuition --- the heater runs only when cold,
+the fan only when warm or humid, and the ``away''/``asleep'' rows keep the
+heater and dimmer near their floor.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.80\columnwidth]{fig_surface_heater.png}
+\caption{Heater surface vs.\ temperature and activity (humidity $=50\%$,
+light $=400$\,lx).}
+\label{fig:srfheat}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.80\columnwidth]{fig_surface_fan.png}
+\caption{Fan surface vs.\ temperature and humidity (activity $=5$).}
+\label{fig:srffan}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.80\columnwidth]{fig_surface_dimmer.png}
+\caption{Dimmer surface vs.\ light and activity ($22^{\circ}$C,
+humidity $=50\%$).}
+\label{fig:srfdim}
+\end{figure}
+
+\begin{table*}[t]
+\caption{Defuzzified controller outputs across eight operational scenarios (percent).}
+\label{tab:scen}
+\centering\small
+\begin{tabular}{lcccc|ccc}
+\toprule
+Scenario & $T$ ($^{\circ}$C) & RH (\%) & light (lx) & activity & heater & fan & dimmer\\ \midrule
+winter night, asleep     & 10 & 60 &  50 & 1.0 & 41.7 & 13.8 & 15.5\\
+winter morning, awake    & 14 & 40 & 200 & 7.0 & 53.3 & 14.6 & 59.0\\
+comfortable day, relaxed & 22 & 50 & 600 & 4.0 & 15.0 & 13.8 & 17.7\\
+hot afternoon, active    & 33 & 70 & 800 & 8.0 & 13.8 & 76.6 & 15.4\\
+humid evening, resting   & 28 & 85 & 300 & 3.0 & 15.7 & 62.4 & 34.8\\
+cold evening, active     & 16 & 35 & 150 & 7.0 & 49.7 & 15.7 & 61.9\\
+mild day, away           & 24 & 50 & 700 & 0.5 & 14.6 & 33.7 & 16.8\\
+hot dry day, asleep      & 31 & 25 & 100 & 1.0 & 14.1 & 40.4 & 15.5\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% ===========================================================================
+\section{Part 2 --- Genetic-Algorithm Tuning}\label{sec:ga}
+A deployed controller would be commissioned against a resident's recorded
+preferences rather than the designer's defaults. Part~2 shows that, given
+a small reference dataset, a GA shrinks the gap between the controller's
+outputs and the targets \emph{without touching the rule base} --- only
+membership-function centres are tuned, so structure and interpretability
+are preserved.
+
+\subsection{Encoding and chromosome length}
+The chromosome is a real vector of length \textbf{21}: three centres
+(low/med/high) for each of the seven variables,
+\[
+\mathbf{c}=\big(
+\underbrace{c^{T}_{1},c^{T}_{2},c^{T}_{3}}_{\text{temp.}},
+\underbrace{c^{RH}_{1},c^{RH}_{2},c^{RH}_{3}}_{\text{humidity}},
+\ldots,
+\underbrace{c^{D}_{1},c^{D}_{2},c^{D}_{3}}_{\text{dimmer}}
+\big).
+\]
+Each gene is bounded by its universe; on decoding, each triple is sorted
+and minimally separated so $\text{low}<\text{med}<\text{high}$ always
+holds and the triangles stay valid after mutation, with widths derived
+from neighbour gaps to preserve the full-coverage layout.
+
+\subsection{Operators and fitness}
+The GA is real-coded with tournament-3 selection, blend-$\alpha$
+(BLX-$0.3$) crossover, per-gene Gaussian mutation ($\sigma=5\%$ of range,
+probability $0.1$), and elitism of two, with bound clipping after each
+operator. Population is $30$ and it runs for $30$ generations; the
+hand-designed default is seeded so, with elitism, the result can never be
+worse than the baseline. Fitness is a range-normalised mean-squared error
+over the $N=30$ points and three outputs,
+\begin{equation}\label{eq:fit}
+\mathcal{F}(\mathbf{c})=\frac{1}{3N}\sum_{i=1}^{N}\sum_{k=1}^{3}
+\left(\frac{\hat{y}^{(k)}_{i}(\mathbf{c})-y^{(k)}_{i}}{100}\right)^{2},
+\end{equation}
+the normaliser being the fixed $100$-unit output range (not the target
+variance); a degenerate fuzzy system is penalised so it dies out.
+
+\subsection{Results and Mamdani--Sugeno discussion}
+The GA reduced fitness from $\mathcal{F}_0=3.135\times10^{-3}$ to
+$\mathcal{F}^{\star}=1.26\times10^{-4}$, a $\mathbf{96.0\%}$ improvement.
+Fig.~\ref{fig:gaconv} shows the best-so-far holding flat at the seeded
+baseline before descending steadily; Fig.~\ref{fig:gapred} shows the
+tuned points (blue) hugging the diagonal where the defaults (grey)
+scatter. The large gain is intended: the targets are reachable by a
+membership-only shift, so the experiment isolates tuning capability rather
+than claiming real-world gains.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_ga_convergence.png}
+\caption{GA convergence over 30 generations; dashed line is the
+hand-designed baseline $\mathcal{F}_0$.}
+\label{fig:gaconv}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.90\columnwidth]{fig_ga_predictions.png}
+\caption{Predicted vs.\ expert target (three outputs pooled), before
+(grey) and after (blue) tuning.}
+\label{fig:gapred}
+\end{figure}
+
+Our model is Mamdani, so the genome encodes MF centres. For a Sugeno
+(TSK) model the consequents would be linear functions of the inputs and
+the natural quantities to tune would be those coefficients: with $21$
+rules and $n=4$ inputs that is $21\times(4+1)=\mathbf{105}$ coefficients,
+about five times the Mamdani genome, optimised as a smooth regression with
+no ``valid-triangle'' repair. The comparison is of unlike quantities ---
+the Mamdani $21$ tunes MF \emph{shapes} (including outputs) whereas the
+$105$ are consequent coefficients with antecedents fixed; also tuning the
+antecedent MFs would add $12$ genes, giving $117$. The trade-off is the
+loss of the inspectable linguistic consequents that motivated Mamdani.
+
+% ===========================================================================
+\section{Part 3 --- GA vs PSO on CEC'2005}\label{sec:cec}
+Two CEC'2005 functions~\cite{suganthan2005cec} span complementary
+regimes: \textbf{F1 Shifted Sphere} (unimodal, separable, smooth) and
+\textbf{F6 Shifted Rosenbrock} (non-separable, with a narrow curved
+valley). Both use $[-100,100]^{D}$ with deterministic shift
+$o_{i}=30\sin(i)$, so the optimum is at $\mathbf{x}^{\star}=o$ with value
+$0$ (verified to machine precision); Rosenbrock uses the standard
+$z=\mathbf{x}-o+1$ transform. We use the analytic shift and zero bias for
+reproducibility (the official suite adds $-450$/$+390$ biases), which
+affects only the additive constant, not the optimiser comparison.
+
+We compare the GA of Section~\ref{sec:ga} against a global-best PSO
+(inertia $0.9\!\rightarrow\!0.4$, $c_1=c_2=1.5$, velocities clamped to
+$20\%$ of range). Both use population $30$ and an equal evaluation budget
+($3{,}000$ for $D=2$, $6{,}000$ for $D=10$). Each (function, $D$,
+optimiser) cell is run \textbf{15} times with independent seeds; we report
+mean, standard deviation, best and worst (Table~\ref{tab:cec}) and the
+mean best-so-far convergence (Fig.~\ref{fig:cecconv}).
+
+\begin{table*}[t]
+\caption{CEC'2005 results over 15 independent runs (final objective value; lower is better).}
+\label{tab:cec}
+\centering\small
+\begin{tabular}{lccrrrr}
+\toprule
+Function & $D$ & Optimiser & Mean & Std & Best & Worst\\ \midrule
+F1 Shifted Sphere     &  2 & GA  & $1.68\times10^{-4}$ & $4.21\times10^{-4}$ & $3.32\times10^{-25}$ & $1.40\times10^{-3}$\\
+F1 Shifted Sphere     &  2 & PSO & $4.80\times10^{-14}$ & $7.09\times10^{-14}$ & $3.46\times10^{-16}$ & $2.25\times10^{-13}$\\
+F1 Shifted Sphere     & 10 & GA  & $3.11\times10^{-2}$ & $3.50\times10^{-2}$ & $3.97\times10^{-3}$ & $1.22\times10^{-1}$\\
+F1 Shifted Sphere     & 10 & PSO & $3.24\times10^{-9}$ & $1.21\times10^{-8}$ & $9.73\times10^{-14}$ & $4.70\times10^{-8}$\\ \midrule
+F6 Shifted Rosenbrock &  2 & GA  & $2.95$ & $5.19$ & $3.60\times10^{-3}$ & $1.95\times10^{1}$\\
+F6 Shifted Rosenbrock &  2 & PSO & $1.14$ & $4.40$ & $1.08\times10^{-6}$ & $1.70\times10^{1}$\\
+F6 Shifted Rosenbrock & 10 & GA  & $1.40\times10^{3}$ & $2.93\times10^{3}$ & $1.44\times10^{1}$ & $1.01\times10^{4}$\\
+F6 Shifted Rosenbrock & 10 & PSO & $1.05\times10^{2}$ & $2.29\times10^{2}$ & $2.81$ & $8.90\times10^{2}$\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_cec_convergence.png}
+\caption{Mean best-so-far convergence over 15 runs (log $y$-axis).}
+\label{fig:cecconv}
+\end{figure}
+
+PSO attains the lower mean in all four cells; on the smooth Sphere the gap
+is about ten orders of magnitude at $D=2$ and seven at $D=10$. The curves
+explain why: the GA descends faster early --- its crossover-and-mutation
+engine quickly finds the basin (the steep early drop on Rosenbrock) ---
+but then plateaus, refining only through shrinking mutations. PSO starts
+slower but its velocity update acts as a momentum-driven local search once
+the swarm concentrates, so it keeps improving by orders of magnitude. On
+the unimodal Sphere this is decisive; on the rugged $D=10$ Rosenbrock
+both struggle with large variance, but PSO still reaches a lower mean.
+This is the standard exploration--exploitation trade-off: PSO is the
+better default for smooth objectives, while for highly multimodal
+landscapes the GA's wider exploration --- or a hybrid/restart --- would be
+expected to help.
+
+% ===========================================================================
+\section{Social, Ethical, Legal and Professional Considerations}\label{sec:selp}
+Because the controller acts on a vulnerable person's environment,
+\emph{safety} is paramount: actuator commands must be bounded and a manual
+override always available, so automation assists rather than removes
+agency. \emph{Privacy} matters because activity sensing is personal data
+under regimes such as the UK GDPR; the design uses the least-identifying
+sensor (a scalar activity index, not video) and favours on-device
+processing with informed consent. \emph{Transparency}: the Mamdani rule
+base is inspectable by a carer or clinician, aiding accountability.
+\emph{Fairness}: a single comfort profile suits no one exactly, which
+motivates the Part~2 personalisation, provided the reference data reflect
+the actual occupant. Professionally, such a system should be validated
+against recorded behaviour and fail safe on sensor loss rather than
+deployed on simulation alone.
+
+% ===========================================================================
+\section{Discussion and Conclusions}\label{sec:disc}
+We presented a reproducible pipeline: a 21-rule Mamdani FLC whose
+behaviour matches comfort intuition and whose inference we verified by an
+independent engine; a GA that cut the controller's error against an expert
+dataset by $96\%$ with the rule base fixed; and a GA-vs-PSO comparison
+showing PSO's superior late refinement against the GA's faster early
+exploration. Limitations frame future work: the tuning dataset is
+synthetic and small ($30$ points) and would be replaced by logged
+sensor--action pairs; only three actuators are controlled; the rule base
+was fixed, so joint rule-and-membership evolution is a natural extension;
+and only two of twenty-five benchmark functions were used, so multimodal
+functions would expose further failure modes. The results reproduce
+end-to-end from \texttt{run\_all.m}.
+
+% ===========================================================================
+\begin{thebibliography}{99}
+\bibitem{zadeh1965fuzzy} L.~A.~Zadeh, ``Fuzzy sets,''
+\emph{Information and Control}, vol.~8, no.~3, pp.~338--353, 1965.
+
+\bibitem{mamdani1975experiment} E.~H.~Mamdani and S.~Assilian, ``An
+experiment in linguistic synthesis with a fuzzy logic controller,''
+\emph{Int.\ J.\ Man--Machine Studies}, vol.~7, no.~1, pp.~1--13, 1975.
+
+\bibitem{doctor2005fuzzy} F.~Doctor, H.~Hagras and V.~Callaghan, ``A
+fuzzy embedded agent-based approach for realizing ambient intelligence
+in intelligent inhabited environments,'' \emph{IEEE Trans.\ Systems,
+Man and Cybernetics--A}, vol.~35, no.~1, pp.~55--65, 2005.
+
+\bibitem{holland1992ga} J.~H.~Holland, \emph{Adaptation in Natural and
+Artificial Systems}. Cambridge, MA: MIT Press, 1992.
+
+\bibitem{cordon2004ten} O.~Cord\'on, F.~Gomide, F.~Herrera,
+F.~Hoffmann and L.~Magdalena, ``Ten years of genetic fuzzy systems:
+current framework and new trends,'' \emph{Fuzzy Sets and Systems},
+vol.~141, no.~1, pp.~5--31, 2004.
+
+\bibitem{kennedy1995pso} J.~Kennedy and R.~Eberhart, ``Particle swarm
+optimization,'' in \emph{Proc.\ IEEE Int.\ Conf.\ Neural Networks},
+1995, pp.~1942--1948.
+
+\bibitem{suganthan2005cec} P.~N.~Suganthan \emph{et al.}, ``Problem
+definitions and evaluation criteria for the CEC 2005 special session on
+real-parameter optimization,'' Nanyang Technological University, Tech.\
+Rep., 2005.
+\end{thebibliography}
+
+% ===========================================================================
+\appendix
+\onecolumn
+\section*{Appendix: Source Code}
+The code was executed in GNU Octave~11 with the
+\texttt{fuzzy-logic-toolkit}; the fuzzy controller is built with the
+classic Fuzzy Logic Toolbox API common to Octave and MATLAB, and the saved
+\texttt{smartroom.fis} opens directly in MATLAB. The full pipeline
+reproduces from \texttt{matlab/run\_all.m}. The complete, runnable source
+code is also available at:
+\begin{center}
+\url{https://github.com/aishwaryawambule/fuzzy-smart-room}
+\end{center}
+The figures below are screenshots of the source files; long files span
+several images.
+
+\subsection*{A. FLC core}
+\codeshot{default_centres.png}
+\codeshot{build_smartroom_fis_p1.png}
+\codeshot{build_smartroom_fis_p2.png}
+\codeshot{build_smartroom_fis_p3.png}
+\codeshot{eval_flc.png}
+\codeshot{aggregate_output_p1.png}
+\codeshot{aggregate_output_p2.png}
+
+\subsection*{B. Optimisers (used by Parts 2 and 3)}
+\codeshot{ga_optimize_p1.png}
+\codeshot{ga_optimize_p2.png}
+\codeshot{ga_optimize_p3.png}
+\codeshot{pso_optimize_p1.png}
+\codeshot{pso_optimize_p2.png}
+
+\subsection*{C. Part 2 --- GA tuning}
+\codeshot{expert_targets.png}
+\codeshot{flc_nmse.png}
+\codeshot{part2_ga_tune_p1.png}
+\codeshot{part2_ga_tune_p2.png}
+
+\subsection*{D. Part 3 --- CEC'2005 functions and comparison}
+\codeshot{cec_shift.png}
+\codeshot{cec_f1_sphere.png}
+\codeshot{cec_f6_rosenbrock.png}
+\codeshot{part3_cec_compare_p1.png}
+\codeshot{part3_cec_compare_p2.png}
+\codeshot{part3_cec_compare_p3.png}
+
+\subsection*{E. Part 1 demo and master driver}
+\codeshot{part1_flc_demo_p1.png}
+\codeshot{part1_flc_demo_p2.png}
+\codeshot{part1_flc_demo_p3.png}
+\codeshot{part1_flc_demo_p4.png}
+\codeshot{run_all.png}
+
+\end{document}

@@ -1,0 +1,9 @@
+scenario,temperature,humidity,light,activity,heater,fan,dimmer
+winter night asleep,10,60,50,1,41.67,13.84,15.52
+winter morning awake,14,40,200,7,53.31,14.59,59.00
+comfortable day relaxed,22,50,600,4,15.03,13.83,17.72
+hot afternoon active,33,70,800,8,13.83,76.55,15.44
+humid evening resting,28,85,300,3,15.68,62.39,34.75
+cold evening active,16,35,150,7,49.68,15.68,61.88
+mild day away,24,50,700,0.5,14.59,33.72,16.79
+hot dry day asleep,31,25,100,1,14.12,40.38,15.45

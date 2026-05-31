@@ -1,0 +1,7 @@
+metric,value
+baseline_nmse,0.003135
+tuned_nmse,0.000126
+improvement_percent,95.99
+chromosome_length,21
+population,30
+generations,30

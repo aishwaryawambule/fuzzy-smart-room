@@ -1,0 +1,15 @@
+matlab/flc/default_centres.m	default_centres.png
+matlab/flc/build_smartroom_fis.m	build_smartroom_fis_p1.png,build_smartroom_fis_p2.png,build_smartroom_fis_p3.png
+matlab/flc/eval_flc.m	eval_flc.png
+matlab/flc/aggregate_output.m	aggregate_output_p1.png,aggregate_output_p2.png
+matlab/opt/ga_optimize.m	ga_optimize_p1.png,ga_optimize_p2.png,ga_optimize_p3.png
+matlab/opt/pso_optimize.m	pso_optimize_p1.png,pso_optimize_p2.png
+matlab/util/expert_targets.m	expert_targets.png
+matlab/util/flc_nmse.m	flc_nmse.png
+matlab/part2_ga_tune.m	part2_ga_tune_p1.png,part2_ga_tune_p2.png
+matlab/cec/cec_shift.m	cec_shift.png
+matlab/cec/cec_f1_sphere.m	cec_f1_sphere.png
+matlab/cec/cec_f6_rosenbrock.m	cec_f6_rosenbrock.png
+matlab/part3_cec_compare.m	part3_cec_compare_p1.png,part3_cec_compare_p2.png,part3_cec_compare_p3.png
+matlab/part1_flc_demo.m	part1_flc_demo_p1.png,part1_flc_demo_p2.png,part1_flc_demo_p3.png,part1_flc_demo_p4.png
+matlab/run_all.m	run_all.png

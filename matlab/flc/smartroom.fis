@@ -1,0 +1,91 @@
+[System]
+Name='smartroom'
+Type='mamdani'
+Version=1.0
+NumInputs=4
+NumOutputs=3
+NumRules=21
+AndMethod='min'
+OrMethod='max'
+ImpMethod='min'
+AggMethod='max'
+DefuzzMethod='centroid'
+
+[Input1]
+Name='temperature'
+Range=[0 40]
+NumMFs=3
+MF1='low':'trimf',[-81 12 22]
+MF2='med':'trimf',[12 22 32]
+MF3='high':'trimf',[22 32 121]
+
+[Input2]
+Name='humidity'
+Range=[0 100]
+NumMFs=3
+MF1='low':'trimf',[-201 25 50]
+MF2='med':'trimf',[25 50 75]
+MF3='high':'trimf',[50 75 301]
+
+[Input3]
+Name='light'
+Range=[0 1000]
+NumMFs=3
+MF1='low':'trimf',[-2001 150 450]
+MF2='med':'trimf',[150 450 800]
+MF3='high':'trimf',[450 800 3001]
+
+[Input4]
+Name='activity'
+Range=[0 10]
+NumMFs=3
+MF1='low':'trimf',[-21 1.5 5]
+MF2='med':'trimf',[1.5 5 8.5]
+MF3='high':'trimf',[5 8.5 31]
+
+[Output1]
+Name='heater'
+Range=[0 100]
+NumMFs=3
+MF1='low':'trimf',[-201 10 40]
+MF2='med':'trimf',[10 40 75]
+MF3='high':'trimf',[40 75 301]
+
+[Output2]
+Name='fan'
+Range=[0 100]
+NumMFs=3
+MF1='low':'trimf',[-201 10 40]
+MF2='med':'trimf',[10 40 75]
+MF3='high':'trimf',[40 75 301]
+
+[Output3]
+Name='dimmer'
+Range=[0 100]
+NumMFs=3
+MF1='low':'trimf',[-201 10 45]
+MF2='med':'trimf',[10 45 80]
+MF3='high':'trimf',[45 80 301]
+
+[Rules]
+1 0 0 1, 2 0 0 (1) : 1
+1 0 0 2, 3 0 0 (1) : 1
+1 0 0 3, 2 0 0 (1) : 1
+2 0 0 1, 1 0 0 (1) : 1
+2 0 0 2, 1 0 0 (1) : 1
+2 0 0 3, 1 0 0 (1) : 1
+3 0 0 0, 1 0 0 (1) : 1
+3 3 0 0, 0 3 0 (1) : 1
+3 2 0 0, 0 3 0 (1) : 1
+3 1 0 0, 0 2 0 (1) : 1
+2 3 0 0, 0 2 0 (1) : 1
+2 2 0 0, 0 1 0 (1) : 1
+2 1 0 0, 0 1 0 (1) : 1
+1 0 0 0, 0 1 0 (1) : 1
+0 0 1 3, 0 0 3 (1) : 1
+0 0 1 2, 0 0 2 (1) : 1
+0 0 1 1, 0 0 1 (1) : 1
+0 0 2 3, 0 0 2 (1) : 1
+0 0 2 2, 0 0 1 (1) : 1
+0 0 2 1, 0 0 1 (1) : 1
+0 0 3 0, 0 0 1 (1) : 1
